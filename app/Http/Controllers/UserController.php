@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
+use Spatie\Permission\Models\Role;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
@@ -22,7 +24,11 @@ class UserController extends Controller
      */
     public function create()
     {
-        return view('admin.users.create');
+        $roles = Role::where('guard_name', 'web')->orderBy('name')->get();
+
+        //dd($roles);
+
+        return view('admin.users.create', compact('roles'));
     }
 
     /**
@@ -30,17 +36,29 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'name' => 'required',
-            'email' => 'required|email|unique:users',
-            'password' => 'required|min:6',
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8'],
         ]);
 
-        User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
+        if (auth()->user()->can('user.assign-role')) {
+            $validated =
+                $request->validate([
+                    'roles' => ['nullable', 'array'],
+                    'roles.*' => ['string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
+                ]) + $validated;
+        }
+
+        $user = User::create([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'password' => $validated['password'],
         ]);
+
+        if (auth()->user()->can('user.assign-role')) {
+            $user->syncRoles($validated['roles'] ?? []);
+        }
 
         return redirect()->route('users.index')->with('success', 'Data user berhasil ditambahkan!');
     }
@@ -59,7 +77,10 @@ class UserController extends Controller
     public function edit(string $id)
     {
         $user = User::findOrFail($id);
-        return view('admin.users.edit', compact('user'));
+        $roles = Role::where('guard_name', 'web')->orderBy('name')->get();
+        $selectedRoles = $user->getRoleNames()->all();
+
+        return view('admin.users.edit', compact('user', 'roles', 'selectedRoles'));
     }
 
     /**
@@ -68,20 +89,31 @@ class UserController extends Controller
     public function update(Request $request, string $id)
     {
         $user = User::findOrFail($id);
-
-        $request->validate([
-            'name' => 'required',
-            'email' => 'required|email|unique:users,email,' . $user->id,
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => ['nullable', 'string', 'min:8'],
         ]);
 
-        $user->name = $request->name;
-        $user->email = $request->email;
 
-        if ($request->password) {
-            $user->password = Hash::make($request->password);
+            $validated =
+                $request->validate([
+                    'roles' => ['nullable', 'array'],
+                    'roles.*' => ['string', Rule::exists('roles', 'name')->where('guard_name', 'web')],
+                ]) + $validated;
+
+
+        $user->name = $validated['name'];
+        $user->email = $validated['email'];
+
+        if (!empty($validated['password'])) {
+            $user->password = $validated['password'];
         }
 
         $user->save();
+
+            $user->syncRoles($validated['roles'] ?? []);
+
 
         return redirect()->route('users.index')->with('success', 'Data user berhasil diupdate!');
     }

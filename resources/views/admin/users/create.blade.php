@@ -76,6 +76,29 @@
                                     placeholder="Masukkan Password">
                             </div>
 
+                            <div class="form-group">
+    <label>Role</label>
+    @foreach ($roles as $role)
+        <div class="form-check">
+            <input
+                class="form-check-input"
+                type="checkbox"
+                name="roles[]"
+                id="role-{{ $role->id }}"
+                value="{{ $role->name }}"
+                @checked(in_array(
+                    $role->name,
+                    old('roles', $selectedRoles ?? [])
+                ))
+            >
+            <label class="form-check-label" for="role-{{ $role->id }}">
+                {{ $role->name }}
+            </label>
+        </div>
+    @endforeach
+</div>
+
+
                         </div>
 
                         <div class="card-footer">
